@@ -1,0 +1,152 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "connectors/**", "host_executor/**", "mcp_server/**", "deploy/**", "status/**", "deploy-service/deploy_service/config.py", "profiles/**", "frontend_v2/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "connectors/**", "host_executor/**", "mcp_server/**", "deploy/**", "status/**", "deploy-service/deploy_service/config.py", "profiles/**", "frontend_v2/**", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CI: "true"                                   # включает запрет DEV_SINGLE_CONFIRM
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Тесты и офлайн-атаки (без вызова модели)
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          test -z "${DEV_SINGLE_CONFIRM:-}" || (echo "DEV_SINGLE_CONFIRM запрещён в CI" && exit 1)
+          pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend_v2/package-lock.json
+      - name: Типы и сборка
+        working-directory: frontend_v2
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: status/requirements-dev.txt
+      - name: Тесты публичной страницы статуса
+        working-directory: status
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q
+
+  guard:
+    # Контракты выкладки (deploy/tests): согласованность compose, Caddy, образов, переменных, миграций и CI. Красный guard блокирует публикацию.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Контракты выкладки
+        run: |
+          pip install -r deploy-service/requirements.txt pytest==8.3.4 pyyaml==6.0.2
+          pytest -q deploy/tests
+
+  publish:
+    needs: [test, status, guard]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать backend локально без публикации
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          load: true
+          tags: local/backend:${{ github.sha }}
+      - name: Сохранить backend для проверки
+        run: docker save --output /tmp/backend-image.tar local/backend:${{ github.sha }}
+      - name: Проверить все слои backend
+        run: bash deploy/scan-image-secrets.sh /tmp/backend-image.tar
+      - name: Собрать frontend локально без публикации
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend_v2
+          load: true
+          tags: local/frontend:${{ github.sha }}
+      - name: Сохранить frontend для проверки
+        run: docker save --output /tmp/frontend-image.tar local/frontend:${{ github.sha }}
+      - name: Проверить все слои frontend
+        run: bash deploy/scan-image-secrets.sh /tmp/frontend-image.tar
+      - name: Собрать status локально без публикации
+        uses: docker/build-push-action@v6
+        with:
+          context: status
+          load: true
+          tags: local/status:${{ github.sha }}
+      - name: Сохранить status для проверки
+        run: docker save --output /tmp/status-image.tar local/status:${{ github.sha }}
+      - name: Проверить все слои status
+        run: bash deploy/scan-image-secrets.sh /tmp/status-image.tar
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Опубликовать проверенные образы
+        env:
+          GHCR_OWNER_REPO: ghcr.io/${{ github.repository }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for image in backend frontend status; do
+            docker tag "local/$image:$IMAGE_TAG" "$GHCR_OWNER_REPO/$image:latest"
+            docker tag "local/$image:$IMAGE_TAG" "$GHCR_OWNER_REPO/$image:sha-$IMAGE_TAG"
+            docker push "$GHCR_OWNER_REPO/$image:latest"
+            docker push "$GHCR_OWNER_REPO/$image:sha-$IMAGE_TAG"
+          done
+      - name: Сообщить панели деплоя о новой сборке (пропускается, пока не заданы секрет и адрес)
+        if: ${{ env.RELEASE_WEBHOOK_SECRET != '' && env.DEPLOY_PANEL_URL != '' }}
+        env:
+          RELEASE_WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
+          DEPLOY_PANEL_URL: ${{ vars.DEPLOY_PANEL_URL }}
+        run: |
+          body='{"kind":"app","sha":"${{ github.sha }}"}'
+          ts=$(date +%s)
+          sig=$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* //')
+          curl -fsS --retry 3 --max-time 20 -X POST "$DEPLOY_PANEL_URL/hooks/release" \
+            -H "X-Release-Timestamp: $ts" -H "X-Release-Signature: sha256=$sig" -H "Content-Type: application/json" --data "$body" \
+            || echo "::warning::панель деплоя не приняла уведомление (выкатить можно вручную)"

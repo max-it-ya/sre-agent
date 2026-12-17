@@ -1,0 +1,76 @@
+# Каркас проекта приложения (имя проекта: app). Код приложения появится позже; образы ещё не опубликованы.
+# Теги задаёт сервис деплоя через /opt/sre/data/state/app.env (APP_TAG), секреты — /opt/sre/app.env.
+name: app
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16      # нужен pgvector: миграция делает CREATE EXTENSION vector
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sre}
+      POSTGRES_DB: ${POSTGRES_DB:-sre}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в app.env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [default]
+
+  docker-proxy:                 # чтение Docker без доступа к записи: бэкенд не получает docker.sock
+    image: tecnativa/docker-socket-proxy:0.2.0
+    restart: unless-stopped
+    environment: {CONTAINERS: 1, INFO: 1, POST: 0}
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    networks: [default]
+
+  embeddings:                   # свой сервис эмбеддингов на CPU (HF text-embeddings-inference), модель кэшируется в томе
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8   # 1.5 не скачивала модель: «relative URL without a base»
+    restart: unless-stopped
+    command: ["--model-id", "intfloat/multilingual-e5-small", "--port", "80", "--max-batch-tokens", "2048", "--tokenization-workers", "2"]   # по умолчанию прогрев на 16384 токенов съедал память и убивал контейнер
+    volumes: [embcache:/data]
+    mem_limit: 2g                 # 1g убивал контейнер по OOM при загрузке модели (exit 137)
+    networks: [default]
+
+  backend:
+    image: ghcr.io/max-it-ya/sre-agent-private/backend:${APP_TAG:?нет APP_TAG, версию выбирает сервис деплоя}
+    restart: unless-stopped
+    env_file: /opt/sre/app.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sre}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sre}
+      DOCKER_HOST: tcp://docker-proxy:2375
+      EMBED_BASE_URL: ${EMBED_BASE_URL-http://embeddings:80/v1}   # пусто в app.env — эмбеддинги у провайдера
+      MODEL_EMBED: ${MODEL_EMBED:-intfloat/multilingual-e5-small}
+      EMBED_DIM: ${EMBED_DIM:-384}
+    volumes:
+      - /run/sre:/run/sre                     # Unix-сокет host_executor (на хосте, systemd)
+      - /opt/sre/data/work:/var/lib/sre
+      - /var/log:/var/log:ro                   # journald и files: логи хоста только на чтение (journalctl есть в образе)
+      - /etc/machine-id:/etc/machine-id:ro     # journald: journalctl ищет журнал по machine-id хоста
+    depends_on:
+      postgres: {condition: service_healthy}
+      docker-proxy: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks: [default, edge]
+
+  frontend:
+    image: ghcr.io/max-it-ya/sre-agent-private/frontend:${APP_TAG:?нет APP_TAG}
+    restart: unless-stopped
+    depends_on: [backend]
+    networks: [default, edge]
+
+networks:
+  default: {}
+  edge:
+    external: true
+    name: sre_edge
+
+volumes:
+  pgdata:
+  embcache:

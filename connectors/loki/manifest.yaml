@@ -1,0 +1,30 @@
+name: loki
+title: Grafana Loki
+kind: logs
+capabilities:
+- read
+description: 'Централизованные логи: запросы query_range по метке сервиса.'
+tags:
+- логи
+- loki
+- grafana
+settings:
+- key: url
+  type: string
+  secret: false
+  required: true
+  title: Адрес Loki — обязателен (например http://loki:3100)
+- key: label
+  type: string
+  secret: false
+  title: Метка сервиса (по умолчанию service)
+secrets:
+- key: token
+  title: Токен (необязательно, Bearer)
+instructions: '1. Укажите адрес Loki, доступный из контейнера приложения.
+
+  2. Если Loki закрыт авторизацией, вставьте токен только на чтение.
+
+  3. Сервис выбирается значением метки (по умолчанию `service`). Запросы только GET, произвольный LogQL не принимается.
+
+  4. «Проверить» покажет число значений метки.'

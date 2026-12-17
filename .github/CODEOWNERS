@@ -1,0 +1,9 @@
+# Файлы безопасности: изменения только с одобрением владельца.
+/backend/app/confirm.py            @max-it-ya
+/backend/app/policy.py             @max-it-ya
+/backend/app/sanitizer.py          @max-it-ya
+/backend/app/tokens.py             @max-it-ya
+/backend/policy.json               @max-it-ya
+/host_executor/                    @max-it-ya
+/.github/workflows/                @max-it-ya
+/.github/CODEOWNERS                @max-it-ya

@@ -1,0 +1,35 @@
+name: kubernetes
+title: Kubernetes
+kind: logs
+capabilities:
+- read
+description: 'Поды кластера и их логи через kubectl: приложения, которые живут в Kubernetes.'
+tags:
+- логи
+- kubernetes
+- под
+- кластер
+settings:
+- key: context
+  type: string
+  secret: false
+  title: Контекст kubectl (пусто — текущий)
+- key: namespace
+  type: string
+  secret: false
+  title: Namespace (пусто — namespace из контекста)
+- key: kubeconfig_path
+  type: string
+  secret: false
+  title: Путь к kubeconfig на сервере (необязательно, если вставляете содержимое ниже)
+secrets:
+- key: kubeconfig
+  title: kubeconfig — вставьте содержимое файла целиком
+  multiline: true
+instructions: '1. `kubectl` уже есть в образе. Вставьте содержимое kubeconfig (или укажите путь к файлу на сервере) — доступ к кластеру только на чтение.
+
+  2. Укажите контекст и namespace; пустые значения берутся из kubeconfig и текущего контекста.
+
+  3. Источник читает список подов (`get pods`) и их логи (`logs`); изменяющие команды (`exec`, `apply`, `delete`) недоступны.
+
+  4. «Проверить» покажет число доступных подов.'

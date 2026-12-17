@@ -1,0 +1,15 @@
+# Контекст сборки образов — корень репозитория (backend и deploy-service). В образ кладём только нужное.
+.git
+.github
+.venv
+.pytest_cache
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/dist
+docs
+evaluation
+
+# Примеры dev-секретов и тесты выкладки в образ панели не кладём (deploy/ раздаётся панелью как edge-файлы).
+deploy/dev.env.example
+deploy/tests

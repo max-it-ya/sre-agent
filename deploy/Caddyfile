@@ -1,0 +1,33 @@
+# Домены задаются переменными окружения; смена BASE_DOMAIN не требует правки файла.
+{$BASE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy {$APP_UPSTREAM}
+}
+
+# Публичная страница статуса: отдельный контейнер, отдельный поддомен, без входа.
+{$STATUS_SUBDOMAIN}.{$BASE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	reverse_proxy status:8080
+}
+
+{$DEPLOY_SUBDOMAIN}.{$BASE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	reverse_proxy deploy-service:8080
+}
+
+# Дополнительные сайты (стенд Гоши и т.п.), создаются deploy/stand-password.sh и bootstrap.sh
+import /etc/caddy/conf.d/*.caddy

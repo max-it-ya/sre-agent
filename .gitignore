@@ -1,0 +1,30 @@
+# секреты и локальное окружение
+.env
+.env.*
+!.env.example
+bootstrap.env
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+/deploy-service/ui/dist/
+/frontend/dist/
+/frontend_v2/dist/
+
+# данные сервисов
+*.db
+*.sql.gz
+backup.key
+*.dump.enc
+*.dump.part
+/data/
+/rag/books/
+deploy/dev.env
+/evaluation/.runs/

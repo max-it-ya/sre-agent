@@ -1,0 +1,74 @@
+/* Токены: примитивы → семантика → компоненты. Менять цвета только здесь.
+   Внешний вид перенесён с интерфейса стенда Гоши (ADR-024): тёмная тема по умолчанию (фон #221d22), лаймовый акцент #cbff5c,
+   шрифты Inter и Roboto Mono (свои, из npm, без внешних запросов). Компонентов Gravity UI мы не подключаем: берём только оформление. */
+:root {
+  /* примитивы */
+  --lime-100: #eefad0; --lime-200: #e0f7b4; --lime-300: #d4f79c; --lime-400: #c6f28a; --lime-500: #cbff5c; --lime-600: #bae856; --lime-700: #9dd13f; --lime-800: #4a6a00; --lime-900: #38500a;
+  --plum-950: #221d22; --plum-900: #2d282d; --plum-800: #3a343a;
+  --white: #ffffff; --grey-100: #f4f4f5; --grey-200: #e6e6e8; --grey-600: #6b6b72; --grey-900: #221d22;
+  --green-600: #2f8f5b; --green-100: #d9f1e4; --red-600: #d6244f; --red-100: #fbdde4; --amber-700: #9a5b00; --amber-100: #fbe9c8;
+  --font-ui: "Inter Variable", ui-sans-serif, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 40px;
+  --radius-s: 4px; --radius-m: 6px; --radius-pill: 999px;
+
+  /* семантика: светлая тема */
+  --bg: var(--grey-100); --surface: var(--white); --text: var(--grey-900); --text-muted: var(--grey-600);
+  --line: var(--grey-200); --action: var(--lime-500); --action-hover: var(--lime-600); --action-soft: var(--lime-100);
+   --selection: #b9d96b; --hl: #eef8d8; --hl-line: #9dc84e;     /* выделение текста мышью и подсветка найденного фрагмента */
+  --action-text: var(--lime-800);                 /* акцент как цвет текста и ссылок: лайм на светлом нечитаем */
+  --action-press: var(--lime-700);                /* нажатие: на ступень глубже основы */
+  --action-line: color-mix(in srgb, var(--lime-600) 55%, transparent);   /* лаймовые границы и разделители */
+  --action-tint: color-mix(in srgb, var(--lime-400) 26%, transparent);   /* подложка выбранного — тише, чем hover */
+   --sign: #527c16; --sign-soft: #edf7dc; --empty-avatar-line: #77934d;
+  --ok: var(--green-600); --ok-soft: var(--green-100); --bad: var(--red-600); --bad-soft: var(--red-100);
+  --on-action: var(--plum-950); --on-sign: #ffffff; --toast-bg: var(--plum-950); --toast-text: #ffffff;
+  --focus: 0 0 0 3px color-mix(in srgb, var(--lime-600) 60%, transparent);
+
+  /* компоненты */
+  --btn-h: 36px; --btn-h-s: 32px; --btn-h-l: 40px; --btn-radius: var(--radius-m); --rail-w: 236px; --rail-w-compact: 64px; --content-max: 1040px; --tabbar-h: 0px;
+  --ease: 0.2s ease;
+  --shadow-menu: 0 8px 30px rgba(0, 0, 0, .16);
+  /* стекло: полупрозрачная поверхность с размытием фона и светлой кромкой */
+  --glass: color-mix(in srgb, var(--surface) 74%, transparent);
+  --glass-blur: blur(16px) saturate(150%);
+  --glass-edge: color-mix(in srgb, var(--lime-500) 26%, transparent);
+  /* мягкое свечение фона — без него размывать нечего и стекло не читается */
+  --app-glow: radial-gradient(70% 55% at 10% 0%, color-mix(in srgb, var(--lime-500) 15%, transparent), transparent 70%),
+              radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, var(--lime-500) 11%, transparent), transparent 70%);
+}
+
+:root[data-theme="dark"] {
+  --bg: var(--plum-950); --surface: var(--plum-900); --text: rgba(255, 255, 255, .87); --text-muted: rgba(255, 255, 255, .6);
+  --line: rgba(255, 255, 255, .12); --action-hover: var(--lime-600); --action-soft: rgba(203, 255, 92, .14);
+  --action-text: var(--lime-500);
+  --action-press: var(--lime-600);
+  --action-line: rgba(203, 255, 92, .34);
+  --action-tint: rgba(198, 242, 138, .12);
+   --selection: rgba(203, 255, 92, .45); --hl: rgba(185, 237, 98, .17); --hl-line: #a5d94e;
+   --sign: #c5ef70; --sign-soft: rgba(197, 239, 112, .13); --empty-avatar-line: rgba(197, 239, 112, .68);
+  --ok: #5fcf96; --ok-soft: rgba(95, 207, 150, .16); --bad: #ff6b86; --bad-soft: rgba(255, 107, 134, .16);
+  --on-sign: var(--plum-950); --toast-bg: #f4f4f5; --toast-text: var(--plum-950);
+  --glass: color-mix(in srgb, var(--surface) 62%, transparent);
+  --shadow-menu: 0 8px 30px rgba(0, 0, 0, .55);
+  --glass-edge: color-mix(in srgb, var(--lime-400) 16%, transparent);
+  --app-glow: radial-gradient(70% 55% at 10% 0%, color-mix(in srgb, var(--lime-500) 8%, transparent), transparent 70%),
+              radial-gradient(60% 50% at 100% 100%, color-mix(in srgb, var(--lime-500) 5%, transparent), transparent 70%);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; color: var(--text); font: 15px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; }
+html { background: var(--bg); transition: background-color 0.3s ease; }
+body { background-color: var(--bg); background-image: var(--app-glow); background-attachment: fixed; transition: background-color 0.3s ease, color 0.3s ease; }
+h1, h2, h3 { margin: 0; letter-spacing: -0.01em; line-height: 1.2; }
+h1 { font-size: 26px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
+p { margin: 0; }
+a { color: var(--action-text); }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+/* Кольцо фокуса одно. У кнопок Gravity оно своё (outline на ::before, см. gravity.css),
+   поэтому глобальное правило их не трогает — иначе кольца складываются. */
+:focus-visible { outline: none; box-shadow: var(--focus); }
+:is(.g-button, .g-button *):focus-visible { box-shadow: none; }
+::selection { background: var(--selection); color: inherit; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

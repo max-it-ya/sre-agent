@@ -1,0 +1,17 @@
+{
+  "signers": {
+    "restart": 1,
+    "restore": 1,
+    "publish": 1,
+    "enable_auto": 1,
+    "role_change": 1,
+    "policy_set": 1,
+    "memory_shared": 1,
+    "connector_change": 1,
+    "profile_change": 1,
+    "rag_change": 1,
+    "memory_personal": 1,
+    "user_access": 1
+  },
+  "request_ttl_seconds": 900
+}

@@ -1,0 +1,7 @@
+# Стандартные правила gitleaks плюс одно исключение.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Фиктивные строки-«секреты» из теста откатанного пакета agent-memory (коммит 1684274): пакет удалён откатом 975cbf9"
+paths = ['''^agent-memory/tests/.*''']

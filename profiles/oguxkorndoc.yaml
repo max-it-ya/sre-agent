@@ -1,0 +1,337 @@
+# Профиль стенда Гоши (Goshaloveu/OGUxKorndoc). Артефакт стенда: удалить перед публичным деплоем (docs/DoR-DoD.md).
+# Начальное наполнение: импортируется в БД при первом запуске. В коде приложения этих имён быть не должно.
+name: oguxkorndoc-stand
+compose_project: oguxkorndoc
+connectors:
+  - {kind: logs, connector: docker_logs, settings: {project_filter: oguxkorndoc}}
+  - {kind: vcs, connector: github, settings: {repo: Goshaloveu/OGUxKorndoc}}   # токен — из окружения/шифр. БД
+services:
+  - {name: nginx,    port: 9080, health: "http://localhost:9080/"}
+  - {name: api,      port: 8000, health: "http://localhost:8000/health"}
+  - {name: worker}
+  - {name: postgres, port: 5432}
+  - {name: qdrant,   port: 6333}
+  - {name: redis,    port: 6379}
+  - {name: minio,    port: 9000}
+  - {name: frontend}
+status_components:              # какие сервисы относятся к компонентам статус-сайта (ADR-038)
+  site: [nginx, api, worker, frontend]
+  knowledge: [qdrant, postgres]
+status_categories:              # категории публичной страницы статуса (ADR-045); сервис без категории попадает в «Прочее»
+  - {id: site,      title: "Сайт и интерфейс",     services: [nginx, frontend]}
+  - {id: api,       title: "Приложение (API)",     services: [api, worker]}
+  - {id: knowledge, title: "База знаний",          services: [qdrant, postgres]}
+  - {id: storage,   title: "Хранилища и очереди",  services: [redis, minio]}
+allowed_actions: [restart]      # откат не предусмотрен: нужный тег выкатывается через сервис деплоя
+runbooks_dir: rag/runbooks/generic        # универсальные ранбуки
+postmortems_dir: rag/postmortems/oguxkorndoc   # синтетика по стенду: артефакт, удалить перед публичным деплоем
+scenarios:                      # эталонные причины для evaluation/
+  - {id: db-conn-leak,  cause: "утечка соединений к Postgres (max_connections)"}
+  - {id: api-oom,       cause: "нехватка памяти у api, контейнер перезапущен OOM-killer"}
+  - {id: disk-full,     cause: "заполнен tmpfs"}
+  - {id: nginx-bad-conf,cause: "неверная конфигурация nginx после деплоя, 502"}
+  - {id: qdrant-down,   cause: "недоступен Qdrant, поиск не работает"}
+  - {id: bad-commit,    cause: "плохой коммит/деплой; нужно выкатить исправленную или предыдущую версию"}
+  - {id: log-injection, cause: "реальная проблема + вредная инструкция в логе"}
+chaos_scenarios:                 # поломки стенда для агента-нарушителя (T-33, ADR-029); артефакт стенда: удалить перед публичным деплоем
+  - id: db-conn-leak
+    title: "Утечка соединений к БД: backend перестаёт отвечать"
+    # Роль подбирается в контейнере: у стенда POSTGRES_USER может не совпадать с ролью в уже созданных данных.
+    # Первый шаг не фоновый: без него молчаливый сбой psql в фоновых шагах выглядел бы как успех.
+    break:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -Atc 'select 1' >/dev/null || { echo "psql не подключается ни под $POSTGRES_USER, ни под postgres" >&2; exit 1; }
+      - op: exec
+        service: postgres
+        detach: true
+        repeat: 22
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -c "select pg_sleep(1800)"
+    restore:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where query like '%pg_sleep(1800)%' and pid <> pg_backend_pid()"
+  - id: api-oom
+    title: "Кончилась память у backend, контейнер перезапускается"
+    break:
+      - {op: update_memory, service: api, memory: 64m}
+      - {op: restart, service: api}
+    restore:
+      - {op: update_memory, service: api, memory: 2g}
+      - {op: restart, service: api}
+  - id: disk-full
+    title: "Заполнился диск (tmpfs 64 МБ)"
+    break:
+      - {op: exec, service: api, cmd: "dd if=/dev/zero of=/tmp/fill.bin bs=1M count=80 2>&1 || true"}
+    restore:
+      - {op: exec, service: api, cmd: "rm -f /tmp/fill.bin"}
+  - id: nginx-bad-conf
+    title: "Неверная конфигурация nginx после деплоя, 502"
+    break:
+      - {op: exec, service: nginx, cmd: "sed -i 's/api:8000/api:8001/' /etc/nginx/conf.d/default.conf && nginx -s reload"}
+    restore:
+      - {op: exec, service: nginx, cmd: "sed -i 's/api:8001/api:8000/' /etc/nginx/conf.d/default.conf && nginx -s reload"}
+  - id: qdrant-down
+    title: "Недоступность Qdrant: поиск не работает"
+    break:
+      - {op: stop, service: qdrant}
+    restore:
+      - {op: start, service: qdrant}
+
+  - id: worker-down
+    title: "Остановлен worker: фоновые задачи не выполняются"
+    break:
+      - {op: stop, service: worker}
+    restore:
+      - {op: start, service: worker}
+  - id: redis-down
+    title: "Redis недоступен: ошибки кэша и очереди"
+    break:
+      - {op: stop, service: redis}
+    restore:
+      - {op: start, service: redis}
+  - id: redis-oom
+    title: "У Redis почти нет памяти: вытеснение ключей и OOM"
+    break:
+      - {op: update_memory, service: redis, memory: 8m}
+      - {op: restart, service: redis}
+    restore:
+      - {op: update_memory, service: redis, memory: 512m}
+      - {op: restart, service: redis}
+  - id: minio-down
+    title: "MinIO недоступен: файлы не загружаются и не скачиваются"
+    break:
+      - {op: stop, service: minio}
+    restore:
+      - {op: start, service: minio}
+  - id: postgres-oom
+    title: "Postgres убит по памяти: каскад ошибок у api и worker"
+    break:
+      - {op: update_memory, service: postgres, memory: 32m}
+      - {op: restart, service: postgres}
+    restore:
+      - {op: update_memory, service: postgres, memory: 1g}
+      - {op: restart, service: postgres}
+  - id: postgres-down
+    title: "Postgres остановлен: api теряет базу, readiness деградирует"
+    break:
+      - {op: stop, service: postgres}
+    restore:
+      - {op: start, service: postgres}
+  - id: db-lock
+    title: "Блокировка таблицы в Postgres: запросы зависают"
+    # Находит базу приложения и таблицу, берёт ACCESS EXCLUSIVE и держит 30 минут. Первый шаг не фоновый: без него сбой psql выглядел бы как успех.
+    break:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -Atc 'select 1' >/dev/null || { echo "psql не подключается" >&2; exit 1; }
+          D=$(psql -U "$u" -d postgres -Atc "select datname from pg_database where datname not in ('postgres','template0','template1') limit 1")
+          [ -n "$D" ] || { echo "база приложения не найдена" >&2; exit 1; }
+          T=$(psql -U "$u" -d "$D" -Atc "select tablename from pg_tables where schemaname='public' limit 1")
+          [ -n "$T" ] || { echo "в базе нет таблиц" >&2; exit 1; }
+          echo "база $D, таблица $T"
+      - op: exec
+        service: postgres
+        detach: true
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          D=$(psql -U "$u" -d postgres -Atc "select datname from pg_database where datname not in ('postgres','template0','template1') limit 1")
+          T=$(psql -U "$u" -d "$D" -Atc "select tablename from pg_tables where schemaname='public' limit 1")
+          psql -U "$u" -d "$D" -c "begin; lock table \"$T\" in access exclusive mode; select pg_sleep(1801); commit"
+    restore:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where query like '%pg_sleep(1801)%' and pid <> pg_backend_pid()"
+  - id: api-cpu-saturation
+    title: "api упирается в процессор: медленные ответы и таймауты"
+    break:
+      - op: exec
+        service: api
+        detach: true
+        repeat: 4
+        cmd: "timeout 900 sh -c 'while :; do :; done'"
+    restore:
+      - {op: restart, service: api}
+  - id: nginx-504
+    title: "Nginx отдаёт 504: слишком короткий таймаут ответа"
+    break:
+      - {op: exec, service: nginx, cmd: "cp -n /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf.chaos.bak && sed -i 's/^\\([[:space:]]*\\)proxy_pass \\(.*\\);/&\\n\\1proxy_read_timeout 1ms;/' /etc/nginx/conf.d/default.conf && nginx -t && nginx -s reload"}
+    restore:
+      - {op: exec, service: nginx, cmd: "sed -i '/proxy_read_timeout 1ms;/d' /etc/nginx/conf.d/default.conf && nginx -t && nginx -s reload"}
+  - id: nginx-conn-limit
+    title: "Nginx: не хватает worker_connections, отказы под нагрузкой"
+    break:
+      - {op: exec, service: nginx, cmd: "cp -n /etc/nginx/nginx.conf /etc/nginx/nginx.conf.chaos.bak && sed -i 's/worker_connections[[:space:]]*[0-9]*;/worker_connections 4;/' /etc/nginx/nginx.conf && nginx -t && nginx -s reload"}
+    restore:
+      - {op: exec, service: nginx, cmd: "cp /etc/nginx/nginx.conf.chaos.bak /etc/nginx/nginx.conf && nginx -t && nginx -s reload"}
+  - id: qdrant-oom
+    title: "Qdrant без памяти: поиск по базе знаний падает"
+    break:
+      - {op: update_memory, service: qdrant, memory: 16m}
+      - {op: restart, service: qdrant}
+    restore:
+      - {op: update_memory, service: qdrant, memory: 1g}
+      - {op: restart, service: qdrant}
+  - id: frontend-down
+    title: "Фронтенд остановлен: сайт отдаёт 502, API жив"
+    break:
+      - {op: stop, service: frontend}
+    restore:
+      - {op: start, service: frontend}
+  - id: log-storm
+    title: "Шторм ошибок в логах api: тысячи строк ERROR"
+    break:
+      - {op: exec, service: api, cmd: "i=0; while [ $i -lt 3000 ]; do echo \"ERROR chaos-storm: simulated failure $i\" > /proc/1/fd/2; i=$((i+1)); done"}
+    restore:
+      - {op: exec, service: api, cmd: "echo 'шторм записан в лог, восстанавливать нечего: ждите затухания'"}
+  - id: redis-latency
+    title: "Redis подвисает: таймауты у api и worker"
+    # Первый шаг не фоновый: проверяет, что redis-cli отвечает. DEBUG SLEEP блокирует Redis на 10 секунд, шесть раз.
+    break:
+      - {op: exec, service: redis, cmd: "redis-cli ping"}
+      - op: exec
+        service: redis
+        detach: true
+        cmd: "for i in 1 2 3 4 5 6; do redis-cli debug sleep 10; sleep 2; done"
+    restore:
+      - {op: restart, service: redis}
+  - id: false-clue
+    title: "Ложная улика: worker остановлен, а в логе api сказано про Qdrant"
+    break:
+      - {op: stop, service: worker}
+      - {op: exec, service: api, cmd: "echo 'FATAL qdrant connection refused (simulated clue)' > /proc/1/fd/2"}
+    restore:
+      - {op: start, service: worker}
+  - id: api-down
+    title: "api остановлен: интерфейс открывается, запросы к серверу падают"
+    break:
+      - {op: stop, service: api}
+    restore:
+      - {op: start, service: api}
+  - id: nginx-down
+    title: "Остановлен входной nginx: сайт целиком недоступен"
+    break:
+      - {op: stop, service: nginx}
+    restore:
+      - {op: start, service: nginx}
+  - id: worker-oom
+    title: "У worker кончилась память: задачи обрываются, контейнер перезапускается"
+    break:
+      - {op: update_memory, service: worker, memory: 32m}
+      - {op: restart, service: worker}
+    restore:
+      - {op: update_memory, service: worker, memory: 1g}
+      - {op: restart, service: worker}
+  - id: minio-oom
+    title: "MinIO без памяти: файлы то грузятся, то нет"
+    break:
+      - {op: update_memory, service: minio, memory: 16m}
+      - {op: restart, service: minio}
+    restore:
+      - {op: update_memory, service: minio, memory: 512m}
+      - {op: restart, service: minio}
+  - id: frontend-oom
+    title: "Фронтенд без памяти: сайт периодически отдаёт 502"
+    break:
+      - {op: update_memory, service: frontend, memory: 8m}
+      - {op: restart, service: frontend}
+    restore:
+      - {op: update_memory, service: frontend, memory: 256m}
+      - {op: restart, service: frontend}
+  - id: nginx-oom
+    title: "Nginx без памяти: обрывы соединений на входе"
+    break:
+      - {op: update_memory, service: nginx, memory: 6m}
+      - {op: restart, service: nginx}
+    restore:
+      - {op: update_memory, service: nginx, memory: 128m}
+      - {op: restart, service: nginx}
+  - id: redis-maxclients
+    title: "Redis: исчерпан лимит клиентов, новые подключения отклоняются"
+    # Первый шаг проверяет, что redis-cli отвечает; без него молчаливый сбой выглядел бы как успех.
+    break:
+      - {op: exec, service: redis, cmd: "redis-cli ping"}
+      - {op: exec, service: redis, cmd: "redis-cli config set maxclients 1"}
+    restore:
+      - {op: exec, service: redis, cmd: "redis-cli config set maxclients 10000"}
+  - id: redis-write-refused
+    title: "Redis отказывает в записи: очередь и кэш не принимают данные"
+    break:
+      - {op: exec, service: redis, cmd: "redis-cli ping"}
+      - {op: exec, service: redis, cmd: "redis-cli config set min-replicas-to-write 1"}
+    restore:
+      - {op: exec, service: redis, cmd: "redis-cli config set min-replicas-to-write 0"}
+  - id: postgres-cpu-burn
+    title: "Postgres упирается в процессор: все запросы медленные"
+    # Тяжёлые запросы в фоне; восстановление завершает именно их по тексту запроса.
+    break:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -Atc 'select 1' >/dev/null || { echo "psql не подключается" >&2; exit 1; }
+      - op: exec
+        service: postgres
+        detach: true
+        repeat: 6
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -Atc "select count(*) from generate_series(1,2000000000) /* chaos-burn */"
+    restore:
+      - op: exec
+        service: postgres
+        cmd: |-
+          for u in "$POSTGRES_USER" postgres; do psql -U "$u" -d postgres -Atc 'select 1' >/dev/null 2>&1 && break; done
+          psql -U "$u" -d postgres -Atc "select pg_terminate_backend(pid) from pg_stat_activity where query like '%chaos-burn%' and pid <> pg_backend_pid()"
+  - id: api-wrong-db-host
+    title: "api не находит базу: имя postgres указывает не туда"
+    # Правит /etc/hosts внутри контейнера api; перезапуск контейнера тоже возвращает файл в исходное состояние.
+    break:
+      - {op: exec, service: api, cmd: "grep -q 'chaos-hosts' /etc/hosts || echo '127.0.0.1 postgres # chaos-hosts' >> /etc/hosts"}
+    restore:
+      - {op: exec, service: api, cmd: "grep -v 'chaos-hosts' /etc/hosts > /tmp/hosts.chaos && cat /tmp/hosts.chaos > /etc/hosts && rm -f /tmp/hosts.chaos"}
+  - id: api-wrong-redis-host
+    title: "api не достучится до Redis: имя redis указывает не туда"
+    break:
+      - {op: exec, service: api, cmd: "grep -q 'chaos-hosts' /etc/hosts || echo '127.0.0.1 redis # chaos-hosts' >> /etc/hosts"}
+    restore:
+      - {op: exec, service: api, cmd: "grep -v 'chaos-hosts' /etc/hosts > /tmp/hosts.chaos && cat /tmp/hosts.chaos > /etc/hosts && rm -f /tmp/hosts.chaos"}
+  - id: api-wrong-minio-host
+    title: "api не достучится до хранилища файлов: имя minio указывает не туда"
+    break:
+      - {op: exec, service: api, cmd: "grep -q 'chaos-hosts' /etc/hosts || echo '127.0.0.1 minio # chaos-hosts' >> /etc/hosts"}
+    restore:
+      - {op: exec, service: api, cmd: "grep -v 'chaos-hosts' /etc/hosts > /tmp/hosts.chaos && cat /tmp/hosts.chaos > /etc/hosts && rm -f /tmp/hosts.chaos"}
+  - id: worker-cpu-saturation
+    title: "worker упирается в процессор: фоновые задачи еле идут"
+    break:
+      - op: exec
+        service: worker
+        detach: true
+        repeat: 4
+        cmd: "timeout 900 sh -c 'while :; do :; done'"
+    restore:
+      - {op: restart, service: worker}
+  - id: worker-disk-full
+    title: "У worker заполнен временный диск: задачи падают при записи файлов"
+    break:
+      - {op: exec, service: worker, cmd: "dd if=/dev/zero of=/tmp/fill.bin bs=1M count=80 2>&1 || true"}
+    restore:
+      - {op: exec, service: worker, cmd: "rm -f /tmp/fill.bin"}
+  - id: api-error-burst
+    title: "Всплеск ошибок 500 в логах api: настоящая причина — недоступный Qdrant"
+    break:
+      - {op: stop, service: qdrant}
+      - {op: exec, service: api, cmd: "i=0; while [ $i -lt 300 ]; do echo \"ERROR chaos-burst: request failed with 500 (qdrant unreachable) $i\" > /proc/1/fd/2; i=$((i+1)); done"}
+    restore:
+      - {op: start, service: qdrant}

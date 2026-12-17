@@ -1,0 +1,83 @@
+# Проект «edge»: Caddy (домены и TLS) + сервис деплоя. Запуск всегда с --env-file (см. deploy/bootstrap.sh):
+#   docker compose -p edge -f deploy/docker-compose.yml --env-file /opt/sre/.env --env-file /opt/sre/data/state/deploy.env up -d
+name: edge
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?задайте BASE_DOMAIN}
+      DEPLOY_SUBDOMAIN: ${DEPLOY_SUBDOMAIN:-diploy}
+      STATUS_SUBDOMAIN: ${STATUS_SUBDOMAIN:-status}
+      APP_UPSTREAM: ${APP_UPSTREAM:-frontend:8080}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy.d:/etc/caddy/conf.d:ro          # дополнительные сайты (стенд)
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+
+  deploy-service:
+    image: ${DEPLOY_IMAGE:-ghcr.io/max-it-ya/sre-agent-private/deploy-service}:${DEPLOY_TAG:-latest}
+    restart: unless-stopped
+    env_file: ../.env          # /opt/sre/.env
+    environment:
+      DEPLOY_DATA_DIR: /data
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # привилегированный компонент: см. deploy-service/README.md
+      - /opt/sre:/opt/sre
+      - /opt/sre/data:/data
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [edge]
+
+  status:
+    image: ${STATUS_IMAGE:-ghcr.io/max-it-ya/sre-agent-private/status}:${STATUS_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      BASE_DOMAIN: ${BASE_DOMAIN:?задайте BASE_DOMAIN}
+      DEPLOY_SUBDOMAIN: ${DEPLOY_SUBDOMAIN:-diploy}
+      STATUS_SITE_URL: ${STATUS_SITE_URL:-}
+      STATUS_PANEL_URL: ${STATUS_PANEL_URL:-}
+      STATUS_APP_READY_URL: ${STATUS_APP_READY_URL:-http://backend:8000/internal/readiness}
+      STATUS_DEPLOY_STATUS_URL: ${STATUS_DEPLOY_STATUS_URL:-http://deploy-service:8080/internal/status}
+      STATUS_APP_TOKEN: ${STATUS_APP_TOKEN:-}
+      STATUS_DEPLOY_TOKEN: ${STATUS_DEPLOY_TOKEN:-}
+      STATUS_DB_PATH: /data/status.db
+      STATUS_INTERVAL_SECONDS: ${STATUS_INTERVAL_SECONDS:-10}
+      STATUS_FAILURE_THRESHOLD: ${STATUS_FAILURE_THRESHOLD:-3}
+      STATUS_TIMEOUT_SECONDS: ${STATUS_TIMEOUT_SECONDS:-5}
+      STATUS_RAW_DAYS: ${STATUS_RAW_DAYS:-90}
+      STATUS_MERGE_HOURS: ${STATUS_MERGE_HOURS:-0}
+      STATUS_MIN_MINUTES: ${STATUS_MIN_MINUTES:-0}
+      STATUS_KNOWLEDGE_SERVICES: ${STATUS_KNOWLEDGE_SERVICES:-backend,postgres,embeddings}
+    volumes:
+      - status_data:/data
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks: [edge]
+
+networks:
+  edge:
+    external: true      # сеть создаёт bootstrap.sh (docker network create sre_edge); compose её только подключает
+    name: sre_edge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  status_data:

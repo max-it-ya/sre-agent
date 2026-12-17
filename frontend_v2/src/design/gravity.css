@@ -1,0 +1,71 @@
+/* Gravity UI (uikit) на наших токенах (ADR-024, ADR-047). Значения палитры совпадают с интерфейсом стенда.
+   Кнопки: одна система — высота, радиус, кегль, вес и кольцо фокуса берутся из токенов, а не из дефолтов библиотеки
+   (у Gravity кегль 13px, вес 400, радиусы 6/8px и серое кольцо фокуса). */
+.g-root {
+  --g-font-family-sans: var(--font-ui);
+  --g-font-family-monospace: var(--font-mono);
+  --g-color-base-background: var(--bg);
+  --g-color-base-brand: var(--action);
+  --g-color-base-brand-hover: var(--action-hover);
+  --g-color-text-brand-contrast: var(--on-action);
+  --g-color-line-brand: var(--action-hover);
+  --g-color-base-selection: var(--action-soft);
+  --g-color-base-selection-hover: var(--action-soft);
+  --g-color-text-brand: var(--action-text);
+  --g-color-text-link: var(--action-text);
+}
+.g-root_theme_dark, .g-root_theme_light { --g-color-text-brand: var(--action-text); }
+
+.g-root .g-button {
+  --g-button-border-radius: var(--btn-radius);
+  --g-button-font-size: 14px;
+  --g-button-focus-outline-color: var(--action);
+  --g-button-focus-outline-width: 2px;
+  --g-button-focus-outline-offset: 2px;
+  font-weight: 600;
+  transition: color var(--ease), transform 0.12s ease;
+}
+.g-root .g-button_size_l { --g-button-height: var(--btn-h); --g-button-padding: 16px; }
+.g-root .g-button_size_m { --g-button-height: var(--btn-h-s); --g-button-padding: 12px; }
+
+/* Основная: лайм с тёмным текстом. Наведение — тем же лаймом, без внешнего свечения:
+   свечение было бы неотличимо от кольца фокуса и ломало бы доступность. */
+.g-root .g-button_view_action:hover:not(.g-button_disabled) { --g-button-background-color-hover: var(--action-hover); }
+.g-root .g-button_view_action.g-button_disabled:not(.g-button_loading) {
+  --g-button-background-color: var(--action-soft);
+  --g-button-background-color-hover: var(--action-soft);
+  --g-button-text-color: var(--text-muted);
+}
+
+/* Второстепенная: приглушённый текст и тонкая рамка; наведение — лаймовая подложка, текст переходит в акцент. */
+.g-root .g-button_view_outlined {
+  --g-button-text-color: var(--text-muted);
+  --g-button-text-color-hover: var(--action-text);
+  --g-button-border-color: var(--line);
+  --g-button-background-color-hover: var(--action-soft);
+}
+
+/* Опасная: цвета из наших токенов, чтобы совпадали с плашками и полосами статусов. */
+.g-root .g-button_view_outlined-danger {
+  --g-button-text-color: var(--bad);
+  --g-button-text-color-hover: var(--bad);
+  --g-button-border-color: var(--bad);
+  --g-button-background-color-hover: var(--bad-soft);
+}
+
+/* Значимая (подпись подтверждения): янтарный сигнал. У Gravity своего вида для этого нет,
+   поэтому `Button kind="sign"` из design/ui.tsx вешает свой класс. */
+.g-root .g-button.btn-sign {
+  --g-button-background-color: var(--sign);
+  --g-button-background-color-hover: var(--sign);
+  --g-button-text-color: var(--on-sign);
+  --g-button-focus-outline-color: var(--sign);
+}
+
+/* Нажатие: у Gravity оно было только «сжатием», фон не менялся. Теперь фон уходит
+   на ступень глубже (--action-press) — так нажатие видно и на ощупь, и на глаз. */
+.g-root .g-button_view_action:active:not(.g-button_disabled) { --g-button-background-color: var(--action-press); }
+.g-root .g-button_view_outlined:active:not(.g-button_disabled) { --g-button-background-color: var(--action-tint); }
+
+/* Нажатие: у Gravity кнопка сжимается на 4% — для плотных панелей это рывок, оставляем мягкие 2%. */
+.g-root .g-button:active:not(.g-button_disabled) { transform: scale(0.98); }
