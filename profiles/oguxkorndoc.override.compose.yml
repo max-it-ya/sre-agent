@@ -1,0 +1,40 @@
+# Override для стенда Гоши. Артефакт стенда: удалить перед публичным деплоем. Репозиторий Гоши не меняем.
+# 1) лимиты и tmpfs для воспроизводимых сценариев «OOM» и «диск заполнен» (SDD, раздел 22, п. 7);
+# 2) публикация через наш Caddy: порты стенда наружу не открываются (тег !reset, нужен docker compose >= 2.24.4),
+#    снаружи виден только nginx через сеть sre_edge (адрес stand-nginx:80), пароль на входе ставит deploy/stand-password.sh.
+# Запуск: docker compose -p oguxkorndoc -f <его>/docker-compose.yml -f profiles/oguxkorndoc.override.compose.yml up -d --build
+services:
+  api:
+    mem_limit: ${STAND_API_MEM:-2g}      # api загружает embedding-модель (~1.5 ГБ); для OOM-сценария снижается
+    restart: "no"
+    ports: !reset []
+    tmpfs:
+      - /tmp:size=64m                    # сценарий «диск заполнен»
+  worker:
+    restart: "no"
+  nginx:
+    restart: "no"
+    ports: !reset []
+    networks:
+      default: {}
+      edge: {aliases: [stand-nginx]}     # Caddy ходит на stand-nginx:80
+  postgres:
+    restart: "no"
+    command: ["postgres", "-c", "max_connections=20"]
+  qdrant:
+    restart: "no"
+    ports: !reset []
+  redis:
+    restart: "no"
+  minio:
+    # minio/minio убран с Docker Hub («pull access denied»), quay.io тоже без тегов; берём архивный образ Bitnami (есть bash для healthcheck).
+    image: ${STAND_MINIO_IMAGE:-docker.io/bitnamilegacy/minio:latest}
+    user: root                           # том minio_data создаётся от root, а образ Bitnami работает от uid 1001
+    command: ["/opt/bitnami/minio/bin/minio", "server", "/data", "--console-address", ":9001"]
+    restart: "no"
+    ports: !reset []
+
+networks:
+  edge:
+    external: true
+    name: sre_edge

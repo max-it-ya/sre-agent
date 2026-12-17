@@ -1,0 +1,21 @@
+name: journald
+title: journald (systemd)
+kind: logs
+capabilities:
+- read
+description: 'Журнал systemd-юнитов хоста через journalctl: сервисы без контейнеров.'
+tags:
+- логи
+- systemd
+- хост
+settings:
+- key: units
+  type: string
+  secret: false
+  title: Разрешённые юниты через запятую (пусто — все сервисы)
+secrets: []
+instructions: '1. `journalctl` уже есть в образе приложения; журнал хоста смонтирован в контейнер только на чтение (`/var/log/journal` и `/etc/machine-id`). Отдельный `systemd` запускать не нужно.
+
+  2. Для безопасности перечислите нужные юниты (например nginx.service, sre-host-executor.service); пустое поле покажет все юниты из журнала.
+
+  3. Источник читает журнал за окно времени; изменять юниты он не умеет.'

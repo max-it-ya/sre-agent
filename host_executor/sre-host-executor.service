@@ -1,0 +1,24 @@
+# Команды оболочки (ADR-029) выключены по умолчанию: включаются строкой HOST_EXECUTOR_SHELL=1 в /opt/sre/host_executor.env. Лучше запускать исполнитель
+# от отдельного пользователя без доступа к секретам приложения (User=…), иначе команда выполняется с правами исполнителя.
+# Агент-нарушитель (T-33) выключен, пока в host_executor.env не задан HOST_EXECUTOR_STAND_PROJECT=<compose-проект стенда>: исполнитель принимает только его.
+# systemd-юнит исполнителя на хосте: sudo cp host_executor/sre-host-executor.service /etc/systemd/system/ && systemctl enable --now sre-host-executor
+[Unit]
+Description=SRE host_executor (restart контейнеров стенда по токену подтверждения)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/sre/host_executor.env
+WorkingDirectory=/opt/sre/src/backend
+Environment=PYTHONPATH=/opt/sre/src/backend:/opt/sre/src
+ExecStart=/usr/bin/python3 -m host_executor.server
+RuntimeDirectory=sre
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+NoNewPrivileges=true
+# Код исполнителя копируется в /opt/sre/src (install.sh): из /root юнит его не увидит.
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

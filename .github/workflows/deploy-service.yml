@@ -1,0 +1,125 @@
+name: deploy-service
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy-service/**", "deploy/**", "profiles/**", "backend/alembic/**", "backend/Dockerfile", ".github/workflows/deploy-service.yml"]
+  pull_request:
+    paths: ["deploy-service/**", "deploy/**", "profiles/**", "backend/alembic/**", "backend/Dockerfile", ".github/workflows/deploy-service.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: deploy-service/requirements-dev.txt
+      - name: pytest
+        working-directory: deploy-service
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: deploy-service/ui/package-lock.json
+      - name: UI (типы и сборка)
+        working-directory: deploy-service/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Скрипты
+        run: |
+          bash -n deploy/bootstrap.sh
+          sh -n deploy/update-deploy-service.sh
+
+  secrets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read          # gitleaks-action на PR читает список коммитов через API
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  guard:
+    # Контракты выкладки (deploy/tests): согласованность compose, Caddy, образов, переменных, миграций и CI. Красный guard блокирует публикацию.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Контракты выкладки
+        run: |
+          pip install -r deploy-service/requirements.txt pytest==8.3.4 pyyaml==6.0.2
+          pytest -q deploy/tests
+
+  publish:
+    needs: [test, secrets, guard]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          # ghcr.io/max-it-ya/sre-agent-private/deploy-service (приватный: репозиторий приватный)
+          images: ghcr.io/${{ github.repository }}/deploy-service
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=short
+      - name: Собрать образ панели локально без публикации
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy-service/Dockerfile
+          load: true
+          tags: local/deploy-service:${{ github.sha }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Сохранить образ панели для проверки
+        run: docker save --output /tmp/deploy-service-image.tar local/deploy-service:${{ github.sha }}
+      - name: Проверить все слои образа панели
+        run: bash deploy/scan-image-secrets.sh /tmp/deploy-service-image.tar
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Опубликовать проверенный образ панели
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          GHCR_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker tag "local/deploy-service:$IMAGE_TAG" "$tag"
+            docker push "$tag"
+          done <<< "$GHCR_TAGS"
+      - name: Сообщить панели деплоя о новой сборке (пропускается, пока не заданы секрет и адрес)
+        if: ${{ env.RELEASE_WEBHOOK_SECRET != '' && env.DEPLOY_PANEL_URL != '' }}
+        env:
+          RELEASE_WEBHOOK_SECRET: ${{ secrets.RELEASE_WEBHOOK_SECRET }}
+          DEPLOY_PANEL_URL: ${{ vars.DEPLOY_PANEL_URL }}
+        run: |
+          body='{"kind":"self","sha":"${{ github.sha }}"}'
+          ts=$(date +%s)
+          sig=$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$RELEASE_WEBHOOK_SECRET" -hex | sed 's/^.* //')
+          curl -fsS --retry 3 --max-time 20 -X POST "$DEPLOY_PANEL_URL/hooks/release" \
+            -H "X-Release-Timestamp: $ts" -H "X-Release-Signature: sha256=$sig" -H "Content-Type: application/json" --data "$body" \
+            || echo "::warning::панель деплоя не приняла уведомление (выкатить можно вручную)"

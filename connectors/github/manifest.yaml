@@ -1,0 +1,23 @@
+name: github
+title: GitHub (история коммитов, только чтение)
+kind: vcs
+capabilities:
+- read
+settings:
+- key: repo
+  type: string
+  secret: false
+  title: Репозиторий owner/name
+secrets:
+- key: token
+  title: Токен только на чтение
+description: 'История коммитов репозитория: помогает связать сбой с выкладкой.'
+tags:
+- выкладки
+- git
+- история
+instructions: '1. Укажите репозиторий в виде owner/name.
+
+  2. Создайте токен с доступом только на чтение (Contents: Read) и вставьте его в поле секрета; значение шифруется и больше не показывается.
+
+  3. «Проверить» запросит последний коммит.'

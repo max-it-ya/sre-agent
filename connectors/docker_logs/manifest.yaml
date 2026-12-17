@@ -1,0 +1,21 @@
+name: docker_logs
+title: Docker-логи и состояние контейнеров (локально на сервере)
+kind: logs
+capabilities:
+- read
+settings:
+- key: project_filter
+  type: string
+  secret: false
+  title: Compose-проект (метка com.docker.compose.project)
+secrets: []
+description: 'Логи и состояние контейнеров Docker на этом сервере: основной источник для расследований.'
+tags:
+- логи
+- контейнеры
+- docker
+instructions: '1. Укажите Compose-проект, если сервисы стенда живут в отдельном проекте (метка com.docker.compose.project); пустое значение — все контейнеры.
+
+  2. Сервису нужен доступ к docker-сокету только на чтение (через хост-исполнитель или прокси сокета).
+
+  3. После подключения нажмите «Проверить»: будет показано число контейнеров.'

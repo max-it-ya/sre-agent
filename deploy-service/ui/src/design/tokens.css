@@ -1,0 +1,52 @@
+/* Токены: примитивы → семантика → компоненты. Менять цвета только здесь. */
+:root {
+  /* примитивы */
+  --mist-100: #f7fafb; --mist-200: #e9eef0; --mist-300: #cbd6db; --mist-500: #5b6b73;
+  --ink-900: #0e1b22; --ink-800: #17262e;
+  --steel-600: #2c5f7c; --steel-700: #234c63; --steel-100: #dcebf3;
+  --brass-600: #a8741a; --brass-100: #f3e7cc;
+  --green-700: #1f7a4d; --green-100: #d8efe2; --red-700: #b3261e; --red-100: #f6dad7;
+  --font-ui: ui-sans-serif, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 40px;
+  --radius-s: 4px; --radius-m: 8px;
+
+  /* семантика */
+  --bg: var(--mist-200); --surface: var(--mist-100); --text: var(--ink-900); --text-muted: var(--mist-500);
+  --line: var(--mist-300); --action: var(--steel-600); --action-hover: var(--steel-700); --action-soft: var(--steel-100);
+  --sign: var(--brass-600); --sign-soft: var(--brass-100);
+  --ok: var(--green-700); --ok-soft: var(--green-100); --bad: var(--red-700); --bad-soft: var(--red-100);
+  --on-action: #ffffff;
+  --focus: 0 0 0 3px color-mix(in srgb, var(--action) 45%, transparent);
+
+  /* компоненты */
+  --btn-h: 36px; --rail-w: 220px; --content-max: 1040px;
+}
+
+:root[data-theme="dark"] {
+  --mist-100: #121e25; --mist-200: #0b1419; --mist-300: #25343c; --mist-500: #8fa2ac;
+  --ink-900: #e6eef1; --steel-600: #5aa2c9; --steel-700: #7ab6d8; --steel-100: #17303d;
+  --brass-600: #d9a441; --brass-100: #33290f;
+  --green-700: #5fcf96; --green-100: #123424; --red-700: #ff8a80; --red-100: #3d1714;
+  --on-action: #08141a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mist-100: #121e25; --mist-200: #0b1419; --mist-300: #25343c; --mist-500: #8fa2ac;
+    --ink-900: #e6eef1; --steel-600: #5aa2c9; --steel-700: #7ab6d8; --steel-100: #17303d;
+    --brass-600: #d9a441; --brass-100: #33290f;
+    --green-700: #5fcf96; --green-100: #123424; --red-700: #ff8a80; --red-100: #3d1714;
+    --on-action: #08141a;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font-ui); }
+h1, h2, h3 { margin: 0; letter-spacing: -0.01em; line-height: 1.2; }
+h1 { font-size: 26px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
+p { margin: 0; }
+a { color: var(--action); }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--radius-s); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

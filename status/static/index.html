@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Статус сервисов</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div class="brand"><span class="mark" aria-hidden="true">◆</span> Статус <span class="domain" id="domain"></span></div>
+      <button class="theme" id="theme" type="button" aria-label="Переключить тему">Тема: авто</button>
+    </header>
+
+    <main>
+      <div class="error-banner" id="error" role="alert"></div>
+
+      <section class="signal" id="signal" data-state="unknown" aria-live="polite">
+        <p class="eyebrow">Сейчас</p>
+        <h1 id="overall">Проверяем системы</h1>
+        <p class="updated" id="updated"></p>
+      </section>
+
+      <section class="section" aria-labelledby="components-title">
+        <div class="section-head">
+          <h2 id="components-title">Компоненты</h2>
+          <span class="note">каждую минуту</span>
+        </div>
+        <div class="components" id="components"></div>
+      </section>
+
+      <section class="section" aria-labelledby="history-title">
+        <div class="section-head">
+          <h2 id="history-title">Доступность за 7 дней</h2>
+          <span class="note">техработы не в счёт</span>
+        </div>
+        <div class="periods" id="periods" role="group" aria-label="Период"></div>
+        <div class="history" id="history"></div>
+      </section>
+
+      <section class="section" aria-labelledby="incidents-title">
+        <div class="section-head">
+          <h2 id="incidents-title">Сбои</h2>
+        </div>
+        <ul class="incidents" id="incidents"></ul>
+      </section>
+    </main>
+
+    <footer class="foot">Страница обновляется автоматически. Время — московское.</footer>
+  </div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
